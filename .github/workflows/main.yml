@@ -33,12 +33,13 @@ jobs:
       - name: Maven test and Checkstyle
         run: mvn -B clean verify checkstyle:checkstyle
 
-      # SonarQube Cloud analysis
+      # Run Sonarcube Analysis
       - name: SonarQube Cloud Scan
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
-          mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+          mvn -B -e -X clean verify \
+            org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar \
             -Dsonar.host.url=https://sonarcloud.io \
             -Dsonar.organization=${{ secrets.SONAR_ORGANIZATION }} \
             -Dsonar.projectKey=${{ secrets.SONAR_PROJECT_KEY }}
