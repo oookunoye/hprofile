@@ -33,48 +33,55 @@ jobs:
           mvn -version
 
       # 4. Validate SonarQube secrets
-      - name: Validate SonarQube configuration
+      
+      - name: SonarQube Cloud Scan
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_ORGANIZATION: ${{ secrets.SONAR_ORGANIZATION }}
           SONAR_PROJECT_KEY: ${{ secrets.SONAR_PROJECT_KEY }}
+
         run: |
-          test -n "$SONAR_TOKEN" || {
-            echo "ERROR: SONAR_TOKEN is missing"
-            exit 1
-          }
+          echo "Checking SonarQube authentication..."
 
-          test -n "$SONAR_ORGANIZATION" || {
-            echo "ERROR: SONAR_ORGANIZATION is missing"
-            exit 1
-          }
+          curl -sS --user "${SONAR_TOKEN}:" \
+            https://sonarcloud.io/api/authentication/validate \
+            -o auth.json
 
-          test -n "$SONAR_PROJECT_KEY" || {
-            echo "ERROR: SONAR_PROJECT_KEY is missing"
-            exit 1
-          }
+          cat auth.json
 
-          echo "All SonarQube secrets are configured."
+          echo "Checking project configuration..."
 
-      # 5. Check SonarQube Cloud connectivity
-      - name: Check SonarQube Cloud
-        run: |
-          curl --fail --silent --show-error \
-            https://sonarcloud.io/api/system/status
+          echo "Organization: $SONAR_ORGANIZATION"
+          echo "Project key: $SONAR_PROJECT_KEY"
 
-      # 6. Validate SonarQube token
-      - name: Validate SonarQube token
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: |
-          RESPONSE=$(curl --fail --silent --show-error \
-            --user "${SONAR_TOKEN}:" \
-            https://sonarcloud.io/api/authentication/validate)
+          echo "Starting SonarQube analysis..."
 
-          echo "$RESPONSE" | jq .
+          mvn -B -e \
+            org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar \
+            -Dsonar.host.url=https://sonarcloud.io \
+            -Dsonar.organization="$SONAR_ORGANIZATION" \
+            -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
+            -Dsonar.token="$SONAR_TOKEN" \
+            -Dsonar.verbose=true \
+            2>&1 | tee sonar-analysis.log
 
-          echo "$RESPONSE" | jq -e '.valid == true' > /dev/null
+          SCAN_EXIT=${PIPESTATUS[0]}
 
+          echo "SonarScanner exit code: $SCAN_EXIT"
+
+          if [ "$SCAN_EXIT" -ne 0 ]; then
+            echo "SonarQube analysis failed. Relevant error messages:"
+            grep -i -E 'ERROR|Caused by|not authorized|not found|exception' \
+              sonar-analysis.log | tail -40
+            exit "$SCAN_EXIT"
+          fi
+      - name: Upload SonarQube diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-analysis-log
+          path: sonar-analysis.log
+          if-no-files-found: ignore  
       # 7. Maven build, tests, Checkstyle and SonarQube analysis
       - name: Maven Build and SonarQube Analysis
         env:
